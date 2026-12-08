@@ -2,7 +2,7 @@
 set -u
 
 DEFAULT_IDENTITIES='copilot,claude,anthropic,openai,chatgpt,gpt,gemini,codex,cursor,windsurf,codeium,aider,devin,coderabbit,coderabbitai,sweep,tabnine,amazon q,ai-assistant'
-IDENTITIES="${AI_IDENTITIES:-$DEFAULT_IDENTITIES}"
+IDENTITIES="${AI_IDENTITIES-$DEFAULT_IDENTITIES}"
 DEFAULT_ALLOWED='juv-dev,Jesus Ugaz,jesusugazv@gmail.com,juv-dev@users.noreply.github.com'
 ALLOWED="${ALLOWED_TRAILER_IDENTITIES:-$DEFAULT_ALLOWED}"
 BASE_SHA="${BASE_SHA:-}"
@@ -136,14 +136,14 @@ printf '%s' "$FINDINGS" | while IFS= read -r f; do echo "  $f"; done
   printf '%s' "$FINDINGS"
   echo '```'
   echo ""
-  echo "Fix: remove the trailer or identity (the only allowed Co-authored-by and Signed-off-by identities are: $ALLOWED). For the last commit run \`git commit --amend\`; for older commits run \`git rebase -i $BASE_SHA\`, mark them \`reword\`, delete the offending lines and force-push the branch. For the PR title or body, edit them on GitHub."
+  echo "Fix: remove the trailer or identity (the only allowed Co-authored-by and Signed-off-by identities are: $ALLOWED). For the last commit run \`git commit --amend\`; for older commits run \`git rebase -i $BASE_SHA\`, mark only the offending commits \`reword\`, delete the offending lines and force-push the branch. For the PR title or body, edit them on GitHub."
   if [ "$IDENTITY_FINDING" = 1 ]; then
     echo ""
-    echo "Author or committer identity: \`git commit --amend\` keeps the author, so it does not fix an author finding. After confirming your git user.name and user.email are correct, run \`git commit --amend --reset-author --no-edit\` for the last commit, or \`git rebase -r $BASE_SHA --exec 'git commit --amend --reset-author --no-edit'\` for several commits, then force-push the branch."
+    echo "Author or committer identity: \`git commit --amend\` keeps the author, so it does not fix an author finding. After confirming your git user.name and user.email are correct, for an author finding run \`git commit --amend --reset-author --no-edit\` on the last commit; for several commits run \`git rebase -i $BASE_SHA\`, mark only the offending commits \`edit\`, and on each stop run \`git commit --amend --reset-author --no-edit\` then \`git rebase --continue\`, then force-push the branch. For a committer-only finding do not use --reset-author (it rewrites the author, which was fine): a plain \`git commit --amend --no-edit\` refreshes the committer from your git config."
   fi
 } >> "$SUMMARY"
-echo "How to fix: git commit --amend (last commit) or git rebase -i $BASE_SHA with 'reword' to remove the offending lines; edit the PR title/body on GitHub."
+echo "How to fix: git commit --amend (last commit) or git rebase -i $BASE_SHA with 'reword' on the offending commits only to remove the offending lines; edit the PR title/body on GitHub."
 if [ "$IDENTITY_FINDING" = 1 ]; then
-  echo "Author/committer finding: after confirming git user.name and user.email, run 'git commit --amend --reset-author --no-edit' (last commit) or git rebase -r $BASE_SHA --exec 'git commit --amend --reset-author --no-edit' (several commits); a plain --amend keeps the author."
+  echo "Author/committer finding: after confirming git user.name and user.email, for an author finding run 'git commit --amend --reset-author --no-edit' (last commit) or git rebase -i $BASE_SHA marking only the offending commits 'edit' and running that amend on each; for a committer-only finding use a plain 'git commit --amend --no-edit' (no --reset-author); a plain --amend keeps the author."
 fi
 exit 1

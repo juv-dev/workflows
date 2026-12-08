@@ -245,10 +245,32 @@ test('empty or blank AI identity list still enforces the trailer allow-list', ()
   assert.match(ok.out, /AI deny-list matching disabled/);
 });
 
+test('empty AI_IDENTITIES disables the deny-list but keeps trailer enforcement; unset keeps the default', () => {
+  const gen = makeRepo([{ message: 'x\n\nGenerated with Claude Code' }]);
+  const empty = run(gen, { AI_IDENTITIES: '' });
+  assert.equal(empty.code, 0, empty.out);
+  assert.match(empty.out, /AI deny-list matching disabled/);
+  const unsetEnv = { ...process.env };
+  delete unsetEnv.AI_IDENTITIES;
+  const unset = spawnSync('bash', [script], {
+    cwd: gen.dir,
+    encoding: 'utf8',
+    env: { ...unsetEnv, MSYS_NO_PATHCONV: '1', BASE_SHA: gen.base, GITHUB_STEP_SUMMARY: join(gen.dir, '..', 'summary-unset.md') },
+  });
+  assert.equal(unset.status, 1, unset.stdout + unset.stderr);
+  const foreign = makeRepo([{ message: 'x\n\nCo-authored-by: Grace Hopper <grace@example.com>' }]);
+  const r = run(foreign, { AI_IDENTITIES: '' });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /trailer not in allow-list/);
+});
+
 test('author finding suggests --reset-author, trailer finding does not', () => {
   const r = run(makeRepo([{ env: { GIT_AUTHOR_NAME: 'GitHub Copilot' } }]));
   assert.equal(r.code, 1, r.out);
   assert.match(r.out, /--reset-author/);
+  assert.match(r.out, /marking only the offending commits 'edit'/);
+  assert.match(r.out, /committer-only finding use a plain/);
+  assert.doesNotMatch(r.out, /rebase -r/);
   const trailer = run(makeRepo([{ message: 'x\n\nCo-authored-by: Copilot <c@github.com>' }]));
   assert.equal(trailer.code, 1);
   assert.doesNotMatch(trailer.out, /--reset-author/);
