@@ -71,6 +71,50 @@ test('computeDiff detects removed contexts and ignores integration_id', () => {
   assert.deepEqual(diff.changedRules, ['required_status_checks']);
 });
 
+test('template carries the live pull_request parameters and the copilot_code_review rule', () => {
+  const pr = template.rules.find((r) => r.type === 'pull_request').parameters;
+  assert.equal(pr.dismiss_stale_reviews_on_push, true);
+  assert.equal(pr.required_review_thread_resolution, true);
+  assert.equal(pr.required_approving_review_count, 0);
+  const copilot = template.rules.find((r) => r.type === 'copilot_code_review');
+  assert.deepEqual(copilot.parameters, { review_on_push: true, review_draft_pull_requests: true });
+});
+
+test('computeDiff reports a missing copilot_code_review rule', () => {
+  const existing = structuredClone(template);
+  existing.rules = existing.rules.filter((r) => r.type !== 'copilot_code_review');
+  const diff = computeDiff(existing, template, 'main');
+  assert.equal(diff.changed, true);
+  assert.deepEqual(diff.changedRules, ['copilot_code_review']);
+  assert.deepEqual(diff.changedFields, []);
+});
+
+test('computeDiff reports differing pull_request parameters', () => {
+  const existing = structuredClone(template);
+  existing.rules.find((r) => r.type === 'pull_request').parameters.dismiss_stale_reviews_on_push = false;
+  assert.deepEqual(computeDiff(existing, template, 'main').changedRules, ['pull_request']);
+});
+
+test('computeDiff treats refs/heads/<default> as equivalent to ~DEFAULT_BRANCH and says so', () => {
+  const existing = structuredClone(template);
+  existing.conditions.ref_name.include = ['refs/heads/main'];
+  const diff = computeDiff(existing, template, 'main');
+  assert.equal(diff.changed, false);
+  assert.match(formatDiff('r/x', diff), /^r\/x: no changes\n  note: ref condition refs\/heads\/main is treated as equivalent to ~DEFAULT_BRANCH/);
+  const other = computeDiff(existing, template, 'develop');
+  assert.deepEqual(other.changedFields, ['conditions']);
+});
+
+test('computeDiff notes that integration_id is not compared', () => {
+  const existing = structuredClone(template);
+  for (const rule of existing.rules) {
+    if (rule.type === 'required_status_checks') rule.parameters.required_status_checks.forEach((c) => { c.integration_id = 15368; });
+  }
+  const diff = computeDiff(existing, template, 'main');
+  assert.equal(diff.changed, false);
+  assert.match(formatDiff('r/x', diff), /integration_id is not compared/);
+});
+
 test('diffSettings lists only differing keys', () => {
   const d = diffSettings({ a: 'write', b: false }, { a: 'read', b: false });
   assert.deepEqual(d, [{ key: 'a', from: 'write', to: 'read' }]);
