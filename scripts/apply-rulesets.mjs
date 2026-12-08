@@ -36,7 +36,7 @@ function sortDeep(value) {
 
 export function normalizeRuleset(ruleset, template) {
   const templateRules = new Map(template.rules.map((r) => [r.type, r]));
-  const rules = (ruleset.rules ?? []).map((rule) => {
+  const rules = (ruleset.rules ?? []).filter((rule) => templateRules.has(rule.type)).map((rule) => {
     const wanted = templateRules.get(rule.type);
     if (!wanted?.parameters) return { type: rule.type };
     const parameters = {};
@@ -86,10 +86,19 @@ export function collectNotes(existing, template, defaultBranch) {
   return notes;
 }
 
+export function findKeptRules(existing, template) {
+  const managed = new Set(template.rules.map((r) => r.type));
+  return (existing?.rules ?? []).filter((r) => !managed.has(r.type));
+}
+
+export function buildPayload(existing, template) {
+  return { ...template, rules: [...template.rules, ...findKeptRules(existing, template)] };
+}
+
 export function computeDiff(existing, template, defaultBranch) {
   const desiredContexts = getContexts(template);
   if (!existing) {
-    return { action: 'create', contexts: diffContexts([], desiredContexts), changedRules: [], changedFields: [], changed: true };
+    return { action: 'create', contexts: diffContexts([], desiredContexts), changedRules: [], changedFields: [], kept: [], changed: true };
   }
   const notes = collectNotes(existing, template, defaultBranch);
   const equivalentRef = notes.some((n) => n.startsWith('ref condition'));
@@ -110,6 +119,7 @@ export function computeDiff(existing, template, defaultBranch) {
     contexts: diffContexts(getContexts(existing), desiredContexts),
     changedRules,
     changedFields,
+    kept: findKeptRules(existing, template).map((r) => r.type).sort(),
     changed: changedRules.length > 0 || changedFields.length > 0,
     notes,
   };
@@ -117,14 +127,15 @@ export function computeDiff(existing, template, defaultBranch) {
 
 export function formatDiff(repo, diff) {
   const notes = (diff.notes ?? []).map((n) => '  note: ' + n);
-  if (!diff.changed) return [repo + ': no changes', ...notes].join('\n');
+  const kept = diff.kept?.length ? ['  kept (not managed by the template): ' + diff.kept.join(', ')] : [];
+  if (!diff.changed) return [repo + ': no changes', ...kept, ...notes].join('\n');
   const lines = [repo + ': ' + diff.action];
   for (const c of diff.contexts.added) lines.push('  + ' + c);
   for (const c of diff.contexts.removed) lines.push('  - ' + c);
   if (diff.contexts.unchanged.length) lines.push('  = ' + diff.contexts.unchanged.length + ' contexts unchanged');
   if (diff.changedRules.length) lines.push('  rules differing: ' + diff.changedRules.join(', '));
   if (diff.changedFields.length) lines.push('  fields differing: ' + diff.changedFields.join(', '));
-  return [...lines, ...notes].join('\n');
+  return [...lines, ...kept, ...notes].join('\n');
 }
 
 function main() {
@@ -142,7 +153,7 @@ function main() {
       const diff = computeDiff(existing, template, defaultBranch);
       console.log(formatDiff(repo, diff));
       if (options.apply && diff.changed) {
-        const body = JSON.stringify(template);
+        const body = JSON.stringify(buildPayload(existing, template));
         if (existing) gh(['--method', 'PUT', 'repos/' + repo + '/rulesets/' + existing.id, '--input', '-'], body);
         else gh(['--method', 'POST', 'repos/' + repo + '/rulesets', '--input', '-'], body);
         console.log(repo + ': applied');
