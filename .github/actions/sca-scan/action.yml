@@ -45,13 +45,13 @@ runs:
           exit 1
         fi
         fail=0
-        age=$(grep -E '^[[:space:]]*minimumReleaseAge[[:space:]]*:' pnpm-workspace.yaml | head -1 | awk -F: '{gsub(/[[:space:]]/,"",$2); print $2}')
-        if [ -z "$age" ] || [ "$age" -lt "$REQUIRED_AGE" ]; then
+        age=$(grep -E '^[[:space:]]*minimumReleaseAge[[:space:]]*:' pnpm-workspace.yaml | head -1 | sed -E 's/^[^:]*:[[:space:]]*//; s/[[:space:]]+#.*$//; s/[[:space:]]+$//')
+        if ! [[ "$age" =~ ^[0-9]+$ ]] || [ "$age" -lt "$REQUIRED_AGE" ]; then
           echo "::error file=pnpm-workspace.yaml::minimumReleaseAge must be >= $REQUIRED_AGE. Found: '${age:-missing}'"
           fail=1
         fi
         for flag in blockExoticSubdeps strictDepBuilds; do
-          if ! grep -E "^[[:space:]]*$flag[[:space:]]*:[[:space:]]*true" pnpm-workspace.yaml > /dev/null; then
+          if ! grep -E "^[[:space:]]*$flag[[:space:]]*:[[:space:]]*true[[:space:]]*(#.*)?$" pnpm-workspace.yaml > /dev/null; then
             echo "::error file=pnpm-workspace.yaml::$flag must be set to true."
             fail=1
           fi

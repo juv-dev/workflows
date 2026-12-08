@@ -33,10 +33,10 @@ runs:
         BASE_REF: ${{ inputs.base-ref }}
       run: |
         PATTERN='(^|/)(\.claude/|\.claudeignore$|CLAUDE\.md$|AGENTS\.md$|\.cursor/|\.cursorrules$|\.windsurf/|\.windsurfrules$|\.codex/|\.aider.*$|copilot-instructions\.md$)'
-        ADDED=$(git diff --name-only --diff-filter=A "$BASE_REF"...HEAD | grep -E -i "$PATTERN" || true)
+        ADDED=$(git diff -z --name-only --no-renames --diff-filter=A "$BASE_REF"...HEAD | grep -z -E -i "$PATTERN" | tr '\0' '\n' || true)
         if [ -n "$ADDED" ]; then
           echo "::error::AI assistant config files must not be committed:"
-          echo "$ADDED" | while read -r f; do echo "::error file=$f::AI config file committed"; done
+          echo "$ADDED" | while IFS= read -r f; do echo "::error file=$f::AI config file committed"; done
           {
             echo "## AI config files detected"
             echo ""
@@ -68,7 +68,7 @@ runs:
         [ "$fail" -eq 0 ] || exit 1
         echo "pnpm only: OK ($PM)"
 
-    - uses: pnpm/action-setup@f520eceda224fe1a4aed5a2a27a194379a409996 # v6
+    - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
       with:
         run_install: false
 

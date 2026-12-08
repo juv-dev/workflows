@@ -21,7 +21,25 @@ runs:
       continue-on-error: true
       shell: bash
       run: |
-        if [ -f .npmrc ] && grep -E '_authToken=|_password=' .npmrc > /dev/null; then
+        found=0
+        env_ref='^\$\{[A-Za-z_][A-Za-z0-9_]*\}$'
+        if [ -f .npmrc ]; then
+          while IFS= read -r line || [ -n "$line" ]; do
+            line=${line%$'\r'}
+            line="${line#"${line%%[![:space:]]*}"}"
+            case "$line" in ''|'#'*|';'*) continue ;; esac
+            case "$line" in *=*) ;; *) continue ;; esac
+            key=${line%%=*}
+            value=${line#*=}
+            key="${key%"${key##*[![:space:]]}"}"
+            value="${value#"${value%%[![:space:]]*}"}"
+            value="${value%"${value##*[![:space:]]}"}"
+            case "$key" in *_authToken|*_password) ;; *) continue ;; esac
+            if [[ "$value" =~ $env_ref ]]; then continue; fi
+            found=1
+          done < .npmrc
+        fi
+        if [ "$found" -ne 0 ]; then
           echo "::error file=.npmrc::.npmrc contains credentials. Move tokens to ~/.npmrc or use CI secrets."
           exit 1
         fi
