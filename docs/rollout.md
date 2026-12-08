@@ -5,6 +5,7 @@
 1. Make it pnpm only: add `packageManager` to `package.json`, commit `pnpm-lock.yaml`, delete other lockfiles, and add the `pnpm-workspace.yaml` flags (`minimumReleaseAge: 4320`, `blockExoticSubdeps: true`, `strictDepBuilds: true`).
 2. Use TypeScript and move tests to `test/unit`, `test/e2e` and `test/__mocks__`. Add scripts `test:coverage` (threshold 90, `json-summary` reporter) and `test:e2e`.
 3. Add the three caller files from the README (`pull_request.yml`, `push_release.yml`, `security_scan.yml`) pinned to `@v1`, choosing the frontend or backend pull request workflow.
+   The caller must list `types: [opened, synchronize, reopened, edited]` under `pull_request`, because the attribution guard reads the PR title and body: without `edited`, a title or body change does not rerun the check. On `edited` the reusable workflows run only `load-values` and skip the other jobs. For existing consumers, add `edited` to the `pull_request.yml` types in the same rollout that moves them to the version with the guard.
 4. Open a PR and wait until the 9 `PR / <job>` checks pass. They must have run once before they can be required.
 5. Apply the ruleset: `node scripts/apply-rulesets.mjs --dry-run <repo>`, review the diff, then `--apply`. Keep a backup of the previous ruleset in `odd/ruleset-backups`.
 6. Harden Actions settings: `node scripts/harden-actions-settings.mjs --dry-run <repo>`, then `--apply`. Confirm Dependabot security updates are off and alerts on, then merge.
