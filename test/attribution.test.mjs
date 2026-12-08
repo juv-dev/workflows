@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 
 const script = new URL('../scripts/check-ai-attribution.sh', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 let root;
@@ -284,4 +284,39 @@ test('merge commits of the base side are ignored', () => {
   git(repo.dir, ['merge', '-q', '--no-ff', '-m', 'Merge topic', 'topic'], { ...human(), GIT_COMMITTER_NAME: 'GitHub Copilot' });
   const r = run(repo);
   assert.equal(r.code, 0, r.out);
+});
+
+function shimGit(subcommand) {
+  const dir = mkdtempSync(join(root, 'shim-'));
+  writeFileSync(
+    join(dir, 'git'),
+    `#!/usr/bin/env bash
+if [ "$1" = "${subcommand}" ]; then echo "fatal: simulated failure" >&2; exit 128; fi
+exec "$REAL_GIT" "$@"
+`,
+    { mode: 0o755 },
+  );
+  const realGit = execFileSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  return { REAL_GIT: realGit, PATH: `${dir}${delimiter}${process.env.PATH}` };
+}
+
+test('fails closed when the base sha does not exist', () => {
+  const repo = makeRepo([]);
+  const r = run({ ...repo, base: 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef' });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /could not read the commit range/);
+});
+
+test('fails closed when git log fails on a valid range', () => {
+  const repo = makeRepo([{ message: 'feat: change' }]);
+  const r = run(repo, shimGit('log'));
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /could not read the commit range/);
+  assert.doesNotMatch(r.out, /Commit attribution: OK/);
+});
+
+test('a genuinely empty range passes', () => {
+  const r = run(makeRepo([]));
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /0 commits checked/);
 });

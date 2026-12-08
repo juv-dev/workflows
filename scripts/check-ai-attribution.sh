@@ -98,7 +98,15 @@ scan_text() {
 }
 
 if ! git rev-parse --verify --quiet "${BASE_SHA}^{commit}" >/dev/null; then
-  echo "::error::Base sha $BASE_SHA is not available in the checkout (use fetch-depth 0)."
+  echo "::error::could not read the commit range: base sha $BASE_SHA is not available in the checkout (use fetch-depth 0)."
+  exit 1
+fi
+
+LOG_FILE=$(mktemp) || { echo "::error::could not read the commit range (mktemp failed)."; exit 1; }
+trap 'rm -f "$LOG_FILE"' EXIT
+
+if ! git log --no-merges -z --format='%H%x1f%an%x1f%ae%x1f%cn%x1f%ce%x1f%B' "${BASE_SHA}..HEAD" > "$LOG_FILE"; then
+  echo "::error::could not read the commit range ${BASE_SHA}..HEAD (git log failed); attribution not verified."
   exit 1
 fi
 
@@ -117,7 +125,7 @@ while IFS= read -r -d '' record; do
   is_ai "$cn" && { add_finding "$short: committer name '$cn'"; IDENTITY_FINDING=1; }
   is_ai "$ce" && { add_finding "$short: committer email '$ce'"; IDENTITY_FINDING=1; }
   scan_text "$short" "$body"
-done < <(git log --no-merges -z --format='%H%x1f%an%x1f%ae%x1f%cn%x1f%ce%x1f%B' "${BASE_SHA}..HEAD")
+done < "$LOG_FILE"
 
 scan_text "PR title" "${PR_TITLE:-}"
 scan_text "PR body" "${PR_BODY:-}"
