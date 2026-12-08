@@ -1,0 +1,60 @@
+name: 'SCA Scan'
+description: 'Software composition analysis: pnpm audit, license allow list and pnpm-workspace.yaml hardening flags'
+
+inputs:
+  node-version:
+    description: 'Node.js version'
+    required: false
+    default: '24'
+  allowed-licenses:
+    description: 'Semicolon-separated licenses permitted in production dependencies'
+    required: false
+    default: 'MIT;ISC;Apache-2.0;BSD-2-Clause;BSD-3-Clause;CC-BY-4.0;CC0-1.0;Unlicense;0BSD;Python-2.0;BlueOak-1.0.0;OFL-1.1;Zlib;WTFPL;MPL-2.0;LGPL-2.1;LGPL-3.0'
+  minimum-release-age:
+    description: 'Minimum value for pnpm-workspace.yaml minimumReleaseAge (minutes)'
+    required: false
+    default: '4320'
+
+runs:
+  using: composite
+  steps:
+    - uses: juv-dev/workflows/.github/actions/setup-node@v1
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Run pnpm audit
+      shell: bash
+      run: pnpm audit --audit-level high --prod
+
+    - name: Check allowed licenses
+      shell: bash
+      run: |
+        pnpm dlx license-checker@25.0.1 \
+          --production \
+          --onlyAllow "${{ inputs.allowed-licenses }}" \
+          --excludePrivatePackages \
+          --summary
+
+    - name: Verify pnpm-workspace.yaml hardening flags
+      shell: bash
+      env:
+        REQUIRED_AGE: ${{ inputs.minimum-release-age }}
+      run: |
+        if [ ! -f pnpm-workspace.yaml ]; then
+          echo "::error::pnpm-workspace.yaml is required to enforce the hardening flags."
+          exit 1
+        fi
+        fail=0
+        age=$(grep -E '^[[:space:]]*minimumReleaseAge[[:space:]]*:' pnpm-workspace.yaml | head -1 | awk -F: '{gsub(/[[:space:]]/,"",$2); print $2}')
+        if [ -z "$age" ] || [ "$age" -lt "$REQUIRED_AGE" ]; then
+          echo "::error file=pnpm-workspace.yaml::minimumReleaseAge must be >= $REQUIRED_AGE. Found: '${age:-missing}'"
+          fail=1
+        fi
+        for flag in blockExoticSubdeps strictDepBuilds; do
+          if ! grep -E "^[[:space:]]*$flag[[:space:]]*:[[:space:]]*true" pnpm-workspace.yaml > /dev/null; then
+            echo "::error file=pnpm-workspace.yaml::$flag must be set to true."
+            fail=1
+          fi
+        done
+        [ "$fail" -eq 0 ] || exit 1
+        echo "pnpm-workspace.yaml hardening OK."

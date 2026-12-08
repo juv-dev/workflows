@@ -1,0 +1,128 @@
+name: 'Unit Test'
+description: 'Runs the unit tests with coverage, enforces the threshold and writes the Testing table in the PR description'
+
+inputs:
+  node-version:
+    description: 'Node.js version'
+    required: false
+    default: '24'
+  coverage-path:
+    description: 'Path to coverage output'
+    required: false
+    default: 'coverage/'
+  coverage-threshold:
+    description: 'Minimum required coverage percentage on all metrics'
+    required: false
+    default: '90'
+  github-token:
+    description: 'GitHub token used to update the PR description'
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - uses: juv-dev/workflows/.github/actions/setup-node@v1
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Run tests with coverage
+      shell: bash
+      run: pnpm run test:coverage
+
+    - name: Enforce coverage threshold
+      shell: bash
+      env:
+        THRESHOLD: ${{ inputs.coverage-threshold }}
+      run: |
+        node -e '
+          const fs = require("fs");
+          const threshold = Number(process.env.THRESHOLD);
+          const summary = JSON.parse(fs.readFileSync("coverage/coverage-summary.json", "utf8"));
+          const t = summary.total;
+          const metrics = ["lines", "functions", "branches", "statements"];
+          const failed = metrics.filter((m) => t[m].pct < threshold);
+          if (failed.length > 0) {
+            for (const m of failed) {
+              console.error(`::error::Coverage for ${m} is ${t[m].pct}%, below the required ${threshold}%`);
+            }
+            process.exit(1);
+          }
+          console.log(`Coverage OK: all metrics >= ${threshold}%`);
+        '
+
+    - name: Upload coverage artifact
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: coverage-report
+        path: ${{ inputs.coverage-path }}
+        retention-days: 7
+
+    - name: Update PR description with the Testing table
+      if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+      uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: |
+          const fs = require('fs');
+          const path = 'coverage/coverage-summary.json';
+          if (!fs.existsSync(path)) return;
+          const t = JSON.parse(fs.readFileSync(path, 'utf8')).total;
+          const num = (v) => {
+            if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error('Invalid coverage value in ' + path);
+            return v;
+          };
+          const row = (label, m) => `| ${label} | ${num(m.pct)}% (${num(m.covered)}/${num(m.total)}) |`;
+          const section = [
+            '## Testing',
+            '',
+            '| Metric | Result |',
+            '| --- | --- |',
+            row('Statements', t.statements),
+            row('Branches', t.branches),
+            row('Functions', t.functions),
+            row('Lines', t.lines),
+          ].join('\n');
+          const { owner, repo } = context.repo;
+          const pull_number = context.payload.pull_request.number;
+          const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number });
+          const body = pr.body || '';
+          const upsertTesting = (text, table) => {
+            const eol = text.includes('\r\n') ? '\r\n' : '\n';
+            const lines = text.split(/\r?\n/);
+            let fence = null;
+            let start = -1;
+            let end = lines.length;
+            for (let i = 0; i < lines.length; i++) {
+              const line = lines[i];
+              const open = /^ {0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/.exec(line);
+              if (fence) {
+                const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
+                if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = null;
+                continue;
+              }
+              if (open) {
+                fence = open[1] || open[2];
+                continue;
+              }
+              const heading = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/.exec(line);
+              if (!heading) continue;
+              const level = heading[1].length;
+              if (start < 0) {
+                if (level === 2 && (heading[2] || '').trim() === 'Testing') start = i;
+              } else if (level <= 2) {
+                end = i;
+                break;
+              }
+            }
+            if (start < 0) return text ? `${text}${eol}${eol}${table.join(eol)}` : table.join(eol);
+            let contentEnd = end;
+            while (contentEnd > start + 1 && lines[contentEnd - 1].trim() === '') contentEnd--;
+            lines.splice(start, contentEnd - start, ...table);
+            return lines.join(eol);
+          };
+          const next = upsertTesting(body, section.split('\n'));
+          if (next !== body) {
+            await github.rest.pulls.update({ owner, repo, pull_number, body: next });
+          }
