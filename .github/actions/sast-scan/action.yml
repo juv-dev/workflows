@@ -35,4 +35,13 @@ runs:
           exit 0
         fi
         python3 -m pip install --quiet --user "zizmor==$ZIZMOR_VERSION"
-        "$HOME/.local/bin/zizmor" --offline --no-progress --min-severity "$MIN_SEVERITY" .github/workflows
+        CONFIG="$RUNNER_TEMP/zizmor.yml"
+        {
+          echo "rules:"
+          echo "  unpinned-uses:"
+          echo "    config:"
+          echo "      policies:"
+          echo "        juv-dev/*: ref-pin"
+          echo "        \"*\": hash-pin"
+        } > "$CONFIG"
+        "$HOME/.local/bin/zizmor" --offline --no-progress --config "$CONFIG" --min-severity "$MIN_SEVERITY" .github/workflows
