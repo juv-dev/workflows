@@ -34,11 +34,12 @@ runs:
     - name: Detect duplicated code
       shell: bash
       run: |
-        pnpm dlx jscpd@4 src/ \
-          --threshold ${{ inputs.jscpd-threshold }} \
-          --min-tokens 50 \
-          --reporters consoleFull \
-          --ignore "**/*.spec.ts,**/*.test.ts"
+        if [ -d src ]; then
+          TARGET=src/
+        else
+          TARGET=.
+        fi
+        pnpm dlx jscpd@4 "$TARGET"           --threshold ${{ inputs.jscpd-threshold }}           --min-tokens 50           --reporters consoleFull           --ignore "**/node_modules/**,**/dist/**,**/coverage/**,**/test/**,**/*.spec.ts,**/*.test.ts"
 
     - name: Detect unused deps and exports
       shell: bash
