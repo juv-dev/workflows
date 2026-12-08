@@ -24,7 +24,7 @@ for item in "${RAW[@]}"; do
 done
 IDENT_RE=""
 if [ -n "$ALT" ]; then
-  IDENT_RE="(^|[^[:alnum:]])($ALT)([^[:alnum:]]|\$)"
+  IDENT_RE='(^|[^[:alnum:]])('"$ALT"')([^[:alnum:]]|$)'
 else
   echo "::notice::Empty AI identity list: AI deny-list matching disabled, trailer allow-list still enforced."
 fi

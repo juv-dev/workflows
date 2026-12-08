@@ -320,3 +320,52 @@ test('a genuinely empty range passes', () => {
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /0 commits checked/);
 });
+
+const names = (n, e = 'ada@example.com') => ({ GIT_AUTHOR_NAME: n, GIT_AUTHOR_EMAIL: e });
+
+test('identity as the last token of the author name is flagged', () => {
+  const r = run(makeRepo([{ env: names('Some Person Claude') }]));
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /author name 'Some Person Claude'/);
+});
+
+test('identity as the last token of the committer name is flagged', () => {
+  const r = run(makeRepo([{ env: { GIT_COMMITTER_NAME: 'Some Person Claude' } }]));
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /committer name 'Some Person Claude'/);
+});
+
+test('identity ending an email local part or domain is flagged', () => {
+  const local = run(makeRepo([{ env: names('Ada Lovelace', 'bot.claude@example.com') }]));
+  assert.equal(local.code, 1, local.out);
+  const domain = run(makeRepo([{ env: names('Ada Lovelace', 'ada@example.claude') }]));
+  assert.equal(domain.code, 1, domain.out);
+  const committer = run(makeRepo([{ env: { GIT_COMMITTER_EMAIL: 'ada@mail.openai' } }]));
+  assert.equal(committer.code, 1, committer.out);
+});
+
+test('Generated with Claude at the end of the message is flagged', () => {
+  const r = run(makeRepo([{ message: 'feat: x\n\nGenerated with Claude' }]));
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /Generated with Claude/);
+});
+
+test('identity at the very start of a field is flagged', () => {
+  const r = run(makeRepo([{ env: names('Claude Person') }]));
+  assert.equal(r.code, 1, r.out);
+});
+
+test('words merely containing or ending in an identity pass', () => {
+  for (const n of ['Gptfan', 'Claudette', 'my-claudette', 'Fanclaude', 'xgpt']) {
+    const r = run(makeRepo([{ env: names(n, `${n.toLowerCase()}@example.com`) }]));
+    assert.equal(r.code, 0, `${n}: ${r.out}`);
+  }
+});
+
+test('identities are matched as literals, not regex operators', () => {
+  const env = { AI_IDENTITIES: 'a.b,c++' };
+  assert.equal(run(makeRepo([{ env: names('Pa x b') }]), env).code, 0);
+  assert.equal(run(makeRepo([{ env: names('Dev ccc') }]), env).code, 0);
+  assert.equal(run(makeRepo([{ env: names('Dev a.b') }]), env).code, 1);
+  assert.equal(run(makeRepo([{ env: names('Dev c++') }]), env).code, 1);
+});
