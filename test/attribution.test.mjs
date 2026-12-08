@@ -232,6 +232,28 @@ test('custom identity list overrides the default', () => {
   assert.equal(run(repo, { AI_IDENTITIES: 'mybot,claude' }).code, 1);
 });
 
+test('empty or blank AI identity list still enforces the trailer allow-list', () => {
+  const repo = makeRepo([{ message: 'feat: x\n\nCo-authored-by: Grace Hopper <grace@example.com>' }]);
+  for (const list of [',', '  ', ' , ,', '']) {
+    const r = run(repo, { AI_IDENTITIES: list });
+    assert.equal(r.code, 1, `list=${JSON.stringify(list)} ${r.out}`);
+    assert.match(r.out, /trailer not in allow-list/);
+  }
+  const clean = makeRepo([{ message: 'feat: x\n\nGenerated with Claude Code' }]);
+  const ok = run(clean, { AI_IDENTITIES: ',' });
+  assert.equal(ok.code, 0, ok.out);
+  assert.match(ok.out, /AI deny-list matching disabled/);
+});
+
+test('author finding suggests --reset-author, trailer finding does not', () => {
+  const r = run(makeRepo([{ env: { GIT_AUTHOR_NAME: 'GitHub Copilot' } }]));
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /--reset-author/);
+  const trailer = run(makeRepo([{ message: 'x\n\nCo-authored-by: Copilot <c@github.com>' }]));
+  assert.equal(trailer.code, 1);
+  assert.doesNotMatch(trailer.out, /--reset-author/);
+});
+
 test('merge commits of the base side are ignored', () => {
   const repo = makeRepo([]);
   git(repo.dir, ['checkout', '-q', '-b', 'topic']);

@@ -22,16 +22,17 @@ for item in "${RAW[@]}"; do
   esc=$(printf '%s' "$item" | sed -e 's/[][\.*^$(){}?+|\\/]/\\&/g')
   ALT="${ALT:+$ALT|}$esc"
 done
-if [ -z "$ALT" ]; then
-  echo "::notice::Empty AI identity list: commit attribution check skipped."
-  exit 0
+IDENT_RE=""
+if [ -n "$ALT" ]; then
+  IDENT_RE="(^|[^[:alnum:]])($ALT)([^[:alnum:]]|\$)"
+else
+  echo "::notice::Empty AI identity list: AI deny-list matching disabled, trailer allow-list still enforced."
 fi
-
-IDENT_RE="(^|[^[:alnum:]])($ALT)([^[:alnum:]]|\$)"
 TRAILER_RE='^[[:space:]]*(co-authored-by|signed-off-by)[[:space:]]*:'
 GENERATED_RE='(^|[^[:alnum:]])generated[[:space:]-]+(by|with)([^[:alnum:]]|$)'
 
 is_ai() {
+  [ -n "$IDENT_RE" ] || return 1
   printf '%s' "$1" | grep -Eiq -- "$IDENT_RE"
 }
 
@@ -79,6 +80,7 @@ trailer_allowed() {
 }
 
 FINDINGS=""
+IDENTITY_FINDING=0
 add_finding() {
   FINDINGS="${FINDINGS}${1}"$'\n'
 }
@@ -110,10 +112,10 @@ while IFS= read -r -d '' record; do
   cn="${rest%%$'\x1f'*}"; rest="${rest#*$'\x1f'}"
   ce="${rest%%$'\x1f'*}"; body="${rest#*$'\x1f'}"
   short="${sha:0:7}"
-  is_ai "$an" && add_finding "$short: author name '$an'"
-  is_ai "$ae" && add_finding "$short: author email '$ae'"
-  is_ai "$cn" && add_finding "$short: committer name '$cn'"
-  is_ai "$ce" && add_finding "$short: committer email '$ce'"
+  is_ai "$an" && { add_finding "$short: author name '$an'"; IDENTITY_FINDING=1; }
+  is_ai "$ae" && { add_finding "$short: author email '$ae'"; IDENTITY_FINDING=1; }
+  is_ai "$cn" && { add_finding "$short: committer name '$cn'"; IDENTITY_FINDING=1; }
+  is_ai "$ce" && { add_finding "$short: committer email '$ce'"; IDENTITY_FINDING=1; }
   scan_text "$short" "$body"
 done < <(git log --no-merges -z --format='%H%x1f%an%x1f%ae%x1f%cn%x1f%ce%x1f%B' "${BASE_SHA}..HEAD")
 
@@ -134,7 +136,14 @@ printf '%s' "$FINDINGS" | while IFS= read -r f; do echo "  $f"; done
   printf '%s' "$FINDINGS"
   echo '```'
   echo ""
-  echo "Fix: remove the trailer or identity (the only allowed Co-authored-by and Signed-off-by identities are: $ALLOWED). For the last commit run \`git commit --amend\`; for older commits run \`git rebase -i $BASE_SHA\`, mark them \`reword\`, delete the offending lines (or reset the author with \`git commit --amend --reset-author\`) and force-push the branch. For the PR title or body, edit them on GitHub."
+  echo "Fix: remove the trailer or identity (the only allowed Co-authored-by and Signed-off-by identities are: $ALLOWED). For the last commit run \`git commit --amend\`; for older commits run \`git rebase -i $BASE_SHA\`, mark them \`reword\`, delete the offending lines and force-push the branch. For the PR title or body, edit them on GitHub."
+  if [ "$IDENTITY_FINDING" = 1 ]; then
+    echo ""
+    echo "Author or committer identity: \`git commit --amend\` keeps the author, so it does not fix an author finding. After confirming your git user.name and user.email are correct, run \`git commit --amend --reset-author --no-edit\` for the last commit, or \`git rebase -r $BASE_SHA --exec 'git commit --amend --reset-author --no-edit'\` for several commits, then force-push the branch."
+  fi
 } >> "$SUMMARY"
 echo "How to fix: git commit --amend (last commit) or git rebase -i $BASE_SHA with 'reword' to remove the offending lines; edit the PR title/body on GitHub."
+if [ "$IDENTITY_FINDING" = 1 ]; then
+  echo "Author/committer finding: after confirming git user.name and user.email, run 'git commit --amend --reset-author --no-edit' (last commit) or git rebase -r $BASE_SHA --exec 'git commit --amend --reset-author --no-edit' (several commits); a plain --amend keeps the author."
+fi
 exit 1
