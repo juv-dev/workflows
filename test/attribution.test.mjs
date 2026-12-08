@@ -369,3 +369,39 @@ test('identities are matched as literals, not regex operators', () => {
   assert.equal(run(makeRepo([{ env: names('Dev a.b') }]), env).code, 1);
   assert.equal(run(makeRepo([{ env: names('Dev c++') }]), env).code, 1);
 });
+
+test('multi-line AI deny-list keeps every identity', () => {
+  const env = { AI_IDENTITIES: 'foo,\n  bar,\n  baz' };
+  for (const n of ['Dev foo', 'Dev bar', 'Dev baz']) {
+    assert.equal(run(makeRepo([{ env: names(n) }]), env).code, 1, n);
+  }
+  assert.equal(run(makeRepo([{ env: names('Dev qux') }]), env).code, 0);
+});
+
+test('multi-line allow-list keeps every identity', () => {
+  const env = { ALLOWED_TRAILER_IDENTITIES: 'Ada Lovelace,\n  bob@example.com' };
+  const ok = (t) => run(makeRepo([{ message: `feat: x\n\nCo-authored-by: ${t}` }]), env).code;
+  assert.equal(ok('Ada Lovelace <ada@example.com>'), 0);
+  assert.equal(ok('Bob <bob@example.com>'), 0);
+  assert.equal(ok('Eve <eve@example.com>'), 1);
+});
+
+test('CRLF and blank lines in lists are normalized', () => {
+  const env = { AI_IDENTITIES: 'foo\r\n\r\n , ,bar\r\n', ALLOWED_TRAILER_IDENTITIES: 'Ada Lovelace\r\n\r\n,\r\nbob@example.com\r\n' };
+  assert.equal(run(makeRepo([{ env: names('Dev bar') }]), env).code, 1);
+  assert.equal(run(makeRepo([{ env: names('Dev foo') }]), env).code, 1);
+  assert.equal(run(makeRepo([{ message: 'feat: x\n\nCo-authored-by: Bob <bob@example.com>' }]), env).code, 0);
+});
+
+test('explicitly empty AI list with newlines disables only the deny-list', () => {
+  const env = { AI_IDENTITIES: '\n\r\n ' };
+  assert.equal(run(makeRepo([{ env: names('Dev claude') }]), env).code, 0);
+  const r = run(makeRepo([{ message: 'feat: x\n\nCo-authored-by: Eve <eve@example.com>' }]), env);
+  assert.equal(r.code, 1, r.out);
+});
+
+test('allow-list that normalizes to empty fails closed', () => {
+  const r = run(makeRepo([{}]), { ALLOWED_TRAILER_IDENTITIES: '\n , \r\n' });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /allowed-trailer-identities has no usable entries/);
+});

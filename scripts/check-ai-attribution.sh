@@ -8,6 +8,12 @@ ALLOWED="${ALLOWED_TRAILER_IDENTITIES:-$DEFAULT_ALLOWED}"
 BASE_SHA="${BASE_SHA:-}"
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
 
+normalize_list() {
+  printf '%s' "$1" | tr '\r\n' ',,'
+}
+IDENTITIES=$(normalize_list "$IDENTITIES")
+ALLOWED=$(normalize_list "$ALLOWED")
+
 if [ -z "$BASE_SHA" ]; then
   echo "::notice::No base sha (not a pull request): commit attribution check skipped."
   exit 0
@@ -54,6 +60,11 @@ for item in "${ALLOWED_RAW[@]}"; do
     *) ALLOWED_NAMES+=("$item") ;;
   esac
 done
+
+if [ "${#ALLOWED_NAMES[@]}" -eq 0 ] && [ "${#ALLOWED_EMAILS[@]}" -eq 0 ]; then
+  echo "::error::allowed-trailer-identities has no usable entries after normalization; refusing to run with an empty allow-list."
+  exit 1
+fi
 
 trailer_allowed() {
   local value name email entry
