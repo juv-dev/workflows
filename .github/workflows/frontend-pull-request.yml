@@ -4,7 +4,7 @@ on:
   workflow_call:
 
 concurrency:
-  group: juv-dev-workflows-pr-${{ github.event.pull_request.number || github.ref }}-frontend
+  group: juv-dev-workflows-pr-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.head.sha || github.sha }}-frontend
   cancel-in-progress: true
 
 permissions:
