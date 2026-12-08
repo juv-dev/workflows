@@ -71,18 +71,17 @@ test('computeDiff detects removed contexts and ignores integration_id', () => {
   assert.deepEqual(diff.changedRules, ['required_status_checks']);
 });
 
-test('template carries the live pull_request parameters and the copilot_code_review rule', () => {
+test('template carries the live pull_request parameters and no copilot_code_review rule', () => {
   const pr = template.rules.find((r) => r.type === 'pull_request').parameters;
   assert.equal(pr.dismiss_stale_reviews_on_push, true);
   assert.equal(pr.required_review_thread_resolution, true);
   assert.equal(pr.required_approving_review_count, 0);
-  const copilot = template.rules.find((r) => r.type === 'copilot_code_review');
-  assert.deepEqual(copilot.parameters, { review_on_push: true, review_draft_pull_requests: true });
+  assert.equal(template.rules.some((r) => r.type === 'copilot_code_review'), false);
 });
 
-test('computeDiff reports a missing copilot_code_review rule', () => {
+test('computeDiff reports an extra live copilot_code_review rule as a difference', () => {
   const existing = structuredClone(template);
-  existing.rules = existing.rules.filter((r) => r.type !== 'copilot_code_review');
+  existing.rules.push({ type: 'copilot_code_review', parameters: { review_on_push: true, review_draft_pull_requests: true } });
   const diff = computeDiff(existing, template, 'main');
   assert.equal(diff.changed, true);
   assert.deepEqual(diff.changedRules, ['copilot_code_review']);
