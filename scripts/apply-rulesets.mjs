@@ -12,6 +12,10 @@ export function getContexts(ruleset) {
   return (rule?.parameters?.required_status_checks ?? []).map((c) => c.context);
 }
 
+export function findOwnRuleset(pages, name) {
+  return pages.flat().find((r) => r.name === name);
+}
+
 export function diffContexts(current, desired) {
   const have = new Set(current);
   const want = new Set(desired);
@@ -102,8 +106,8 @@ function main() {
   let failures = 0;
   for (const repo of repos) {
     try {
-      const list = gh(['repos/' + repo + '/rulesets']);
-      const found = list.find((r) => r.name === template.name);
+      const pages = gh(['--paginate', '--slurp', 'repos/' + repo + '/rulesets?includes_parents=false&per_page=100']);
+      const found = findOwnRuleset(pages ?? [], template.name);
       const existing = found ? gh(['repos/' + repo + '/rulesets/' + found.id]) : null;
       const diff = computeDiff(existing, template);
       console.log(formatDiff(repo, diff));

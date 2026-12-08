@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseArgs, parseRepoList, resolveRepos } from '../scripts/lib.mjs';
-import { computeDiff, diffContexts, formatDiff, getContexts } from '../scripts/apply-rulesets.mjs';
+import { computeDiff, diffContexts, findOwnRuleset, formatDiff, getContexts } from '../scripts/apply-rulesets.mjs';
 import { diffSettings } from '../scripts/harden-actions-settings.mjs';
 
 const template = JSON.parse(readFileSync(new URL('../rulesets/branch-protection.json', import.meta.url), 'utf8'));
@@ -52,6 +52,12 @@ test('computeDiff creates when missing and detects no changes when equal', () =>
   const same = computeDiff(structuredClone(template), template);
   assert.equal(same.changed, false);
   assert.equal(formatDiff('r/x', same), 'r/x: no changes');
+});
+
+test('findOwnRuleset searches every page and returns undefined when absent', () => {
+  const pages = [[{ id: 1, name: 'other' }], [{ id: 2, name: 'branch protection' }]];
+  assert.equal(findOwnRuleset(pages, 'branch protection').id, 2);
+  assert.equal(findOwnRuleset([[], []], 'branch protection'), undefined);
 });
 
 test('computeDiff detects removed contexts and ignores integration_id', () => {
