@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+set -u
+
+DEFAULT_IDENTITIES='copilot,claude,anthropic,openai,chatgpt,gpt,gemini,codex,cursor,windsurf,codeium,aider,devin,coderabbit,coderabbitai,sweep,tabnine,amazon q,ai-assistant'
+IDENTITIES="${AI_IDENTITIES:-$DEFAULT_IDENTITIES}"
+DEFAULT_ALLOWED='juv-dev,Jesus Ugaz,jesusugazv@gmail.com,juv-dev@users.noreply.github.com'
+ALLOWED="${ALLOWED_TRAILER_IDENTITIES:-$DEFAULT_ALLOWED}"
+BASE_SHA="${BASE_SHA:-}"
+SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
+
+if [ -z "$BASE_SHA" ]; then
+  echo "::notice::No base sha (not a pull request): commit attribution check skipped."
+  exit 0
+fi
+
+ALT=""
+IFS=',' read -r -a RAW <<< "$IDENTITIES"
+for item in "${RAW[@]}"; do
+  item="${item#"${item%%[![:space:]]*}"}"
+  item="${item%"${item##*[![:space:]]}"}"
+  [ -n "$item" ] || continue
+  esc=$(printf '%s' "$item" | sed -e 's/[][\.*^$(){}?+|\\/]/\\&/g')
+  ALT="${ALT:+$ALT|}$esc"
+done
+if [ -z "$ALT" ]; then
+  echo "::notice::Empty AI identity list: commit attribution check skipped."
+  exit 0
+fi
+
+IDENT_RE="(^|[^[:alnum:]])($ALT)([^[:alnum:]]|\$)"
+TRAILER_RE='^[[:space:]]*(co-authored-by|signed-off-by)[[:space:]]*:'
+GENERATED_RE='(^|[^[:alnum:]])generated[[:space:]-]+(by|with)([^[:alnum:]]|$)'
+
+is_ai() {
+  printf '%s' "$1" | grep -Eiq -- "$IDENT_RE"
+}
+
+trim() {
+  local v="$1"
+  v="${v#"${v%%[![:space:]]*}"}"
+  printf '%s' "${v%"${v##*[![:space:]]}"}"
+}
+
+ALLOWED_NAMES=()
+ALLOWED_EMAILS=()
+IFS=',' read -r -a ALLOWED_RAW <<< "$ALLOWED"
+for item in "${ALLOWED_RAW[@]}"; do
+  item=$(trim "$item")
+  [ -n "$item" ] || continue
+  item="${item,,}"
+  case "$item" in
+    *@*) ALLOWED_EMAILS+=("$item") ;;
+    *) ALLOWED_NAMES+=("$item") ;;
+  esac
+done
+
+trailer_allowed() {
+  local value name email entry
+  value=$(trim "${1#*:}")
+  is_ai "$value" && return 1
+  if [[ "$value" =~ ^(.*)\<([^\>]*)\>$ ]]; then
+    name=$(trim "${BASH_REMATCH[1]}")
+    email=$(trim "${BASH_REMATCH[2]}")
+  else
+    name="$value"
+    email=""
+  fi
+  name="${name,,}"
+  email="${email,,}"
+  for entry in "${ALLOWED_NAMES[@]+"${ALLOWED_NAMES[@]}"}"; do
+    [ -n "$name" ] && [ "$name" = "$entry" ] && return 0
+  done
+  for entry in "${ALLOWED_EMAILS[@]+"${ALLOWED_EMAILS[@]}"}"; do
+    [ -n "$email" ] || continue
+    [ "$email" = "$entry" ] && return 0
+    [[ "$email" =~ ^[0-9]+\+(.+)$ ]] && [ "${BASH_REMATCH[1]}" = "$entry" ] && return 0
+  done
+  return 1
+}
+
+FINDINGS=""
+add_finding() {
+  FINDINGS="${FINDINGS}${1}"$'\n'
+}
+
+scan_text() {
+  local label="$1" text="$2" line
+  while IFS= read -r line; do
+    line="${line%$'\r'}"
+    if printf '%s' "$line" | grep -Eiq -- "$TRAILER_RE"; then
+      trailer_allowed "$line" || add_finding "$label: $line (trailer not in allow-list)"
+    elif printf '%s' "$line" | grep -Eiq -- "$GENERATED_RE" && is_ai "$line"; then
+      add_finding "$label: $line"
+    fi
+  done <<< "$text"
+}
+
+if ! git rev-parse --verify --quiet "${BASE_SHA}^{commit}" >/dev/null; then
+  echo "::error::Base sha $BASE_SHA is not available in the checkout (use fetch-depth 0)."
+  exit 1
+fi
+
+COUNT=0
+while IFS= read -r -d '' record; do
+  [ -n "$record" ] || continue
+  COUNT=$((COUNT + 1))
+  sha="${record%%$'\x1f'*}"; rest="${record#*$'\x1f'}"
+  an="${rest%%$'\x1f'*}"; rest="${rest#*$'\x1f'}"
+  ae="${rest%%$'\x1f'*}"; rest="${rest#*$'\x1f'}"
+  cn="${rest%%$'\x1f'*}"; rest="${rest#*$'\x1f'}"
+  ce="${rest%%$'\x1f'*}"; body="${rest#*$'\x1f'}"
+  short="${sha:0:7}"
+  is_ai "$an" && add_finding "$short: author name '$an'"
+  is_ai "$ae" && add_finding "$short: author email '$ae'"
+  is_ai "$cn" && add_finding "$short: committer name '$cn'"
+  is_ai "$ce" && add_finding "$short: committer email '$ce'"
+  scan_text "$short" "$body"
+done < <(git log --no-merges -z --format='%H%x1f%an%x1f%ae%x1f%cn%x1f%ce%x1f%B' "${BASE_SHA}..HEAD")
+
+scan_text "PR title" "${PR_TITLE:-}"
+scan_text "PR body" "${PR_BODY:-}"
+
+if [ -z "$FINDINGS" ]; then
+  echo "Commit attribution: OK ($COUNT commits checked)."
+  exit 0
+fi
+
+echo "::error::AI attribution found. Only allow-listed identities may appear in Co-authored-by or Signed-off-by, and no AI may be author, committer or generator."
+printf '%s' "$FINDINGS" | while IFS= read -r f; do echo "  $f"; done
+{
+  echo "## AI attribution detected"
+  echo ""
+  echo '```'
+  printf '%s' "$FINDINGS"
+  echo '```'
+  echo ""
+  echo "Fix: remove the trailer or identity (the only allowed Co-authored-by and Signed-off-by identities are: $ALLOWED). For the last commit run \`git commit --amend\`; for older commits run \`git rebase -i $BASE_SHA\`, mark them \`reword\`, delete the offending lines (or reset the author with \`git commit --amend --reset-author\`) and force-push the branch. For the PR title or body, edit them on GitHub."
+} >> "$SUMMARY"
+echo "How to fix: git commit --amend (last commit) or git rebase -i $BASE_SHA with 'reword' to remove the offending lines; edit the PR title/body on GitHub."
+exit 1
