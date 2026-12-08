@@ -129,8 +129,8 @@ When Bearer reports a false positive, record it instead of weakening the scan: r
 
 ## Rulesets and settings as code
 
-- `rulesets/branch-protection.json` is the `branch protection` ruleset: default branch only, no deletion, no non-fast-forward, pull request with 0 approvals and resolved threads, strict required checks (the 9 `PR / <job>`), admin bypass for pull requests only.
-- `node scripts/apply-rulesets.mjs [--dry-run|--apply] <repo...>` or `--all-from <file>` creates or updates it by name and prints the diff of required contexts.
+- `rulesets/branch-protection.json` is the `branch protection` ruleset: default branch only, no deletion, no non-fast-forward, pull request with 0 approvals, resolved threads and stale reviews dismissed on push, no Copilot code review rule, strict required checks (the 9 `PR / <job>`), admin bypass for pull requests only.
+- `node scripts/apply-rulesets.mjs [--dry-run|--apply] <repo...>` or `--all-from <file>` creates or updates it by name and prints the diff of required contexts, differing rules and differing fields. It ignores nothing silently: two documented equivalences are printed as `note:` lines, namely a live ref condition `refs/heads/<default branch>` (the template uses the equivalent, safer `~DEFAULT_BRANCH`) and the `integration_id` of required checks, which is not compared. The template has no `copilot_code_review` rule: when a live ruleset carries one, the dry-run lists it under `rules differing` as an extra difference and `--apply` would remove it.
 - `node scripts/harden-actions-settings.mjs [--dry-run|--apply] <repo...>` sets the default workflow token to read, disables Actions approving pull requests and, on public repos, requires approval from all external contributors.
 - Both default to dry-run, need an authenticated `gh` CLI, and refuse `gentle-shell` and `gentle-ai`.
 - Backups of the previous rulesets: `C:/Developers/JuvDev/odd/ruleset-backups`. Before and after of the Actions settings: `C:/Developers/JuvDev/odd/actions-settings-before-after.json`.

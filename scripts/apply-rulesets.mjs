@@ -64,12 +64,39 @@ export function normalizeRuleset(ruleset, template) {
   });
 }
 
-export function computeDiff(existing, template) {
+export const DEFAULT_BRANCH_TOKEN = '~DEFAULT_BRANCH';
+
+export function collectNotes(existing, template, defaultBranch) {
+  const notes = [];
+  const include = existing.conditions?.ref_name?.include ?? [];
+  const wanted = template.conditions?.ref_name?.include ?? [];
+  if (
+    defaultBranch &&
+    wanted.length === 1 &&
+    wanted[0] === DEFAULT_BRANCH_TOKEN &&
+    include.length === 1 &&
+    include[0] === 'refs/heads/' + defaultBranch
+  ) {
+    notes.push('ref condition refs/heads/' + defaultBranch + ' is treated as equivalent to ' + DEFAULT_BRANCH_TOKEN + ' (documented equivalence)');
+  }
+  const checks = (getContexts(existing).length ? existing.rules.find((r) => r.type === 'required_status_checks').parameters.required_status_checks : []);
+  if (checks.some((c) => c.integration_id !== undefined && c.integration_id !== null)) {
+    notes.push('required check integration_id is not compared (documented)');
+  }
+  return notes;
+}
+
+export function computeDiff(existing, template, defaultBranch) {
   const desiredContexts = getContexts(template);
   if (!existing) {
     return { action: 'create', contexts: diffContexts([], desiredContexts), changedRules: [], changedFields: [], changed: true };
   }
-  const current = normalizeRuleset(existing, template);
+  const notes = collectNotes(existing, template, defaultBranch);
+  const equivalentRef = notes.some((n) => n.startsWith('ref condition'));
+  const normalizedExisting = equivalentRef
+    ? { ...existing, conditions: { ...existing.conditions, ref_name: { ...existing.conditions.ref_name, include: [DEFAULT_BRANCH_TOKEN] } } }
+    : existing;
+  const current = normalizeRuleset(normalizedExisting, template);
   const desired = normalizeRuleset(template, template);
   const byType = (n) => new Map(n.rules.map((r) => [r.type, JSON.stringify(r)]));
   const a = byType(current);
@@ -84,18 +111,20 @@ export function computeDiff(existing, template) {
     changedRules,
     changedFields,
     changed: changedRules.length > 0 || changedFields.length > 0,
+    notes,
   };
 }
 
 export function formatDiff(repo, diff) {
-  if (!diff.changed) return repo + ': no changes';
+  const notes = (diff.notes ?? []).map((n) => '  note: ' + n);
+  if (!diff.changed) return [repo + ': no changes', ...notes].join('\n');
   const lines = [repo + ': ' + diff.action];
   for (const c of diff.contexts.added) lines.push('  + ' + c);
   for (const c of diff.contexts.removed) lines.push('  - ' + c);
   if (diff.contexts.unchanged.length) lines.push('  = ' + diff.contexts.unchanged.length + ' contexts unchanged');
   if (diff.changedRules.length) lines.push('  rules differing: ' + diff.changedRules.join(', '));
   if (diff.changedFields.length) lines.push('  fields differing: ' + diff.changedFields.join(', '));
-  return lines.join('\n');
+  return [...lines, ...notes].join('\n');
 }
 
 function main() {
@@ -109,7 +138,8 @@ function main() {
       const pages = gh(['--paginate', '--slurp', 'repos/' + repo + '/rulesets?includes_parents=false&per_page=100']);
       const found = findOwnRuleset(pages ?? [], template.name);
       const existing = found ? gh(['repos/' + repo + '/rulesets/' + found.id]) : null;
-      const diff = computeDiff(existing, template);
+      const defaultBranch = existing ? gh(['repos/' + repo]).default_branch : undefined;
+      const diff = computeDiff(existing, template, defaultBranch);
       console.log(formatDiff(repo, diff));
       if (options.apply && diff.changed) {
         const body = JSON.stringify(template);
