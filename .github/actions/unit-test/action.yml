@@ -98,6 +98,7 @@ runs:
             let fence = null;
             let start = -1;
             let end = lines.length;
+            let paragraph = -1;
             for (let i = 0; i < lines.length; i++) {
               const line = lines[i];
               const open = /^ {0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/.exec(line);
@@ -110,13 +111,30 @@ runs:
                 fence = open[1] || open[2];
                 continue;
               }
-              const heading = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/.exec(line);
-              if (!heading) continue;
-              const level = heading[1].length;
+              let found = null;
+              const atx = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/.exec(line);
+              if (atx) {
+                found = { level: atx[1].length, text: (atx[2] || '').trim(), at: i };
+                paragraph = -1;
+              } else if (line.trim() === '') {
+                paragraph = -1;
+                continue;
+              } else {
+                if (paragraph < 0) paragraph = i;
+                const underline = /^ {0,3}(=+|-+)[ \t]*$/.exec(lines[i + 1] ?? '');
+                if (!underline || /^ {0,3}(?:[-*+>|]|\d+[.)])/.test(lines[paragraph])) continue;
+                found = {
+                  level: underline[1][0] === '=' ? 1 : 2,
+                  text: paragraph === i ? line.trim() : '',
+                  at: paragraph,
+                };
+                paragraph = -1;
+                i += 1;
+              }
               if (start < 0) {
-                if (level === 2 && (heading[2] || '').trim() === 'Testing') start = i;
-              } else if (level <= 2) {
-                end = i;
+                if (found.level === 2 && found.text === 'Testing') start = found.at;
+              } else if (found.level <= 2) {
+                end = found.at;
                 break;
               }
             }
