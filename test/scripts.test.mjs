@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseArgs, parseRepoList, resolveRepos } from '../scripts/lib.mjs';
-import { computeDiff, diffContexts, findOwnRuleset, formatDiff, getContexts } from '../scripts/apply-rulesets.mjs';
+import { buildPayload, computeDiff, diffContexts, findOwnRuleset, formatDiff, getContexts } from '../scripts/apply-rulesets.mjs';
 import { diffSettings } from '../scripts/harden-actions-settings.mjs';
 
 const template = JSON.parse(readFileSync(new URL('../rulesets/branch-protection.json', import.meta.url), 'utf8'));
@@ -79,13 +79,32 @@ test('template carries the live pull_request parameters and no copilot_code_revi
   assert.equal(template.rules.some((r) => r.type === 'copilot_code_review'), false);
 });
 
-test('computeDiff reports an extra live copilot_code_review rule as a difference', () => {
+test('computeDiff keeps an extra live copilot_code_review rule instead of reporting it', () => {
   const existing = structuredClone(template);
   existing.rules.push({ type: 'copilot_code_review', parameters: { review_on_push: true, review_draft_pull_requests: true } });
   const diff = computeDiff(existing, template, 'main');
-  assert.equal(diff.changed, true);
-  assert.deepEqual(diff.changedRules, ['copilot_code_review']);
-  assert.deepEqual(diff.changedFields, []);
+  assert.equal(diff.changed, false);
+  assert.deepEqual(diff.changedRules, []);
+  assert.deepEqual(diff.kept, ['copilot_code_review']);
+  assert.match(formatDiff('r/x', diff), /kept \(not managed by the template\): copilot_code_review/);
+});
+
+test('buildPayload preserves extra live rules unchanged and keeps the template as is', () => {
+  const copilot = { type: 'copilot_code_review', parameters: { review_on_push: true, review_draft_pull_requests: true } };
+  const existing = structuredClone(template);
+  existing.rules.push(structuredClone(copilot));
+  const payload = buildPayload(existing, template);
+  assert.deepEqual(payload.rules.find((r) => r.type === 'copilot_code_review'), copilot);
+  assert.equal(payload.rules.length, template.rules.length + 1);
+  assert.equal(template.rules.some((r) => r.type === 'copilot_code_review'), false);
+});
+
+test('buildPayload still overwrites managed rules with the template', () => {
+  const existing = structuredClone(template);
+  existing.rules.find((r) => r.type === 'pull_request').parameters.dismiss_stale_reviews_on_push = false;
+  existing.rules.push({ type: 'copilot_code_review' });
+  const payload = buildPayload(existing, template);
+  assert.deepEqual(payload.rules.filter((r) => r.type !== 'copilot_code_review'), template.rules);
 });
 
 test('computeDiff reports differing pull_request parameters', () => {
