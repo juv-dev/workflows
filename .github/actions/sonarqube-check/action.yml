@@ -1,0 +1,63 @@
+name: 'SonarQube Check'
+description: 'Code quality gate: duplicated code, unused dependencies, type coverage and, when configured, a SonarQube scan with its quality gate'
+
+inputs:
+  node-version:
+    description: 'Node.js version'
+    required: false
+    default: '24'
+  jscpd-threshold:
+    description: 'Max percentage of duplicated code'
+    required: false
+    default: '5'
+  type-coverage-min:
+    description: 'Minimum percentage of typed code'
+    required: false
+    default: '95'
+  sonar-token:
+    description: 'SonarQube token. Empty skips the Sonar scan (free setups without a server)'
+    required: false
+    default: ''
+  sonar-host-url:
+    description: 'SonarQube server URL'
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - uses: juv-dev/workflows/.github/actions/setup-node@v1
+      with:
+        node-version: ${{ inputs.node-version }}
+        fetch-depth: '0'
+
+    - name: Detect duplicated code
+      shell: bash
+      run: |
+        if [ -d src ]; then
+          TARGET=src/
+        else
+          TARGET=.
+        fi
+        pnpm dlx jscpd@4 "$TARGET"           --threshold ${{ inputs.jscpd-threshold }}           --min-tokens 50           --reporters consoleFull           --ignore "**/node_modules/**,**/dist/**,**/coverage/**,**/test/**,**/*.spec.ts,**/*.test.ts"
+
+    - name: Detect unused deps and exports
+      shell: bash
+      run: pnpm dlx knip@5 --no-progress
+
+    - name: Check type coverage
+      shell: bash
+      run: |
+        TS_VERSION=$(node -p "require('./package.json').devDependencies?.typescript || require('./package.json').dependencies?.typescript" | sed -E 's/^[~^]//')
+        if [ -z "$TS_VERSION" ] || [ "$TS_VERSION" = "undefined" ]; then
+          echo "::error::No typescript dependency found in package.json. Node projects must use TypeScript."
+          exit 1
+        fi
+        pnpm dlx --package "typescript@$TS_VERSION" --package type-coverage@2.30.1 type-coverage --at-least ${{ inputs.type-coverage-min }} --strict
+
+    - name: SonarQube scan
+      if: inputs.sonar-token != '' && inputs.sonar-host-url != ''
+      uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+      env:
+        SONAR_TOKEN: ${{ inputs.sonar-token }}
+        SONAR_HOST_URL: ${{ inputs.sonar-host-url }}

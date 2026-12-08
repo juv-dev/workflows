@@ -1,0 +1,91 @@
+name: 'Load Values'
+description: 'Guards against AI config files and non-pnpm usage, installs dependencies and exposes package.json values'
+
+inputs:
+  node-version:
+    description: 'Node.js version'
+    required: false
+    default: '24'
+  base-ref:
+    description: 'Base ref to diff against for the AI artifacts guard'
+    required: false
+    default: ${{ github.event.pull_request.base.sha }}
+
+outputs:
+  version:
+    description: 'Project version from package.json'
+    value: ${{ steps.values.outputs.version }}
+  name:
+    description: 'Project name from package.json'
+    value: ${{ steps.values.outputs.name }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Check for AI assistant config files
+      shell: bash
+      env:
+        BASE_REF: ${{ inputs.base-ref }}
+      run: |
+        PATTERN='(^|/)(\.claude/|\.claudeignore$|CLAUDE\.md$|AGENTS\.md$|\.cursor/|\.cursorrules$|\.windsurf/|\.windsurfrules$|\.codex/|\.aider.*$|copilot-instructions\.md$)'
+        ADDED=$(git diff --name-only --diff-filter=A "$BASE_REF"...HEAD | grep -E -i "$PATTERN" || true)
+        if [ -n "$ADDED" ]; then
+          echo "::error::AI assistant config files must not be committed:"
+          echo "$ADDED" | while read -r f; do echo "::error file=$f::AI config file committed"; done
+          {
+            echo "## AI config files detected"
+            echo ""
+            echo '```'
+            echo "$ADDED"
+            echo '```'
+            echo ""
+            echo "Remove them from the PR and add the pattern to .gitignore if missing."
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+        fi
+        echo "No AI assistant config files found in this PR."
+
+    - name: Enforce pnpm only
+      shell: bash
+      run: |
+        fail=0
+        for f in package-lock.json npm-shrinkwrap.json yarn.lock; do
+          if git ls-files --error-unmatch "$f" >/dev/null 2>&1 || [ -n "$(git ls-files "**/$f")" ]; then
+            echo "::error file=$f::$f is not allowed. This project uses pnpm only."
+            fail=1
+          fi
+        done
+        PM=$(node -p "require('./package.json').packageManager || ''")
+        case "$PM" in
+          pnpm@*) ;;
+          *) echo "::error file=package.json::packageManager must be set to pnpm@<version>. Found: '$PM'"; fail=1 ;;
+        esac
+        [ "$fail" -eq 0 ] || exit 1
+        echo "pnpm only: OK ($PM)"
+
+    - uses: pnpm/action-setup@f520eceda224fe1a4aed5a2a27a194379a409996 # v6
+      with:
+        run_install: false
+
+    - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      with:
+        node-version: ${{ inputs.node-version }}
+        cache: pnpm
+
+    - shell: bash
+      run: pnpm install --frozen-lockfile
+
+    - name: Load project values
+      id: values
+      shell: bash
+      run: |
+        VERSION=$(node -p "require('./package.json').version")
+        NAME=$(node -p "require('./package.json').name")
+        echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+        echo "name=$NAME" >> "$GITHUB_OUTPUT"
+        echo "Project: $NAME v$VERSION"

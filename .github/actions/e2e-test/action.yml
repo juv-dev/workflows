@@ -1,0 +1,47 @@
+name: 'E2E Test'
+description: 'Runs the end to end tests (pnpm run test:e2e). Installs Playwright browsers when requested'
+
+inputs:
+  node-version:
+    description: 'Node.js version'
+    required: false
+    default: '24'
+  browsers:
+    description: 'Install Playwright Chromium before running (true for frontend, false for backend API e2e)'
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - uses: juv-dev/workflows/.github/actions/setup-node@v1
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Require the test:e2e script
+      shell: bash
+      run: |
+        if [ "$(node -p "Boolean(require('./package.json').scripts?.['test:e2e'])")" != "true" ]; then
+          echo "::error file=package.json::Missing the test:e2e script. Every repository needs end to end tests under test/e2e."
+          exit 1
+        fi
+
+    - name: Install Playwright browsers
+      if: inputs.browsers == 'true'
+      shell: bash
+      run: pnpm exec playwright install --with-deps chromium
+
+    - name: Run end to end tests
+      shell: bash
+      run: pnpm run test:e2e
+
+    - name: Upload e2e report
+      if: failure()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: e2e-report
+        path: |
+          playwright-report/
+          test-results/
+        if-no-files-found: ignore
+        retention-days: 7

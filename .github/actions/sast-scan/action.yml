@@ -1,0 +1,47 @@
+name: 'SAST Scan'
+description: 'Static analysis: Bearer for source code and zizmor for GitHub Actions workflows'
+
+inputs:
+  zizmor-version:
+    description: 'zizmor version'
+    required: false
+    default: '1.33.1'
+  zizmor-min-severity:
+    description: 'Minimum zizmor severity that fails the job (informational, low, medium, high)'
+    required: false
+    default: 'high'
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      with:
+        persist-credentials: false
+
+    - name: Run Bearer SAST
+      uses: bearer/bearer-action@828eeb928ce2f4a7ca5ed57fb8b59508cb8c79bc # v2
+      with:
+        scanner: sast
+        severity: critical,high
+
+    - name: Audit GitHub Actions workflows with zizmor
+      shell: bash
+      env:
+        ZIZMOR_VERSION: ${{ inputs.zizmor-version }}
+        MIN_SEVERITY: ${{ inputs.zizmor-min-severity }}
+      run: |
+        if [ ! -d .github/workflows ]; then
+          echo "No workflows to audit."
+          exit 0
+        fi
+        python3 -m pip install --quiet --user "zizmor==$ZIZMOR_VERSION"
+        CONFIG="$RUNNER_TEMP/zizmor.yml"
+        {
+          echo "rules:"
+          echo "  unpinned-uses:"
+          echo "    config:"
+          echo "      policies:"
+          echo "        juv-dev/*: ref-pin"
+          echo "        \"*\": hash-pin"
+        } > "$CONFIG"
+        "$HOME/.local/bin/zizmor" --offline --no-progress --config "$CONFIG" --min-severity "$MIN_SEVERITY" .github/workflows

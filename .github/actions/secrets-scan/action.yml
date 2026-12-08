@@ -1,0 +1,41 @@
+name: 'Secrets Scan'
+description: 'Finds verified leaked secrets with TruffleHog and credentials committed in .npmrc'
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Run TruffleHog
+      id: trufflehog
+      continue-on-error: true
+      uses: trufflesecurity/trufflehog@f714bf454f350590f4a24c3ddb1aef02c35bf5b6 # v3.97.5
+      with:
+        extra_args: --only-verified
+
+    - name: Verify .npmrc has no committed credentials
+      id: npmrc
+      continue-on-error: true
+      shell: bash
+      run: |
+        if [ -f .npmrc ] && grep -E '_authToken=|_password=' .npmrc > /dev/null; then
+          echo "::error file=.npmrc::.npmrc contains credentials. Move tokens to ~/.npmrc or use CI secrets."
+          exit 1
+        fi
+        echo ".npmrc OK"
+
+    - name: Fail on findings
+      if: always() && (steps.trufflehog.outcome == 'failure' || steps.npmrc.outcome == 'failure')
+      shell: bash
+      run: |
+        {
+          echo "## Secrets scan: credentials detected"
+          echo ""
+          echo "1. Rotate the secret immediately, do not wait to clean the repository."
+          echo "2. Remove it from the code and move it to GitHub Secrets or a gitignored .env."
+          echo "3. Clean the history with \`git filter-repo\` if needed."
+        } >> "$GITHUB_STEP_SUMMARY"
+        exit 1
