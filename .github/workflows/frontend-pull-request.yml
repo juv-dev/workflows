@@ -1,0 +1,88 @@
+name: frontend pull request
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  vulnerability-scan:
+    name: vulnerability-scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: juv-dev/workflows/.github/actions/vulnerability-scan@v1
+
+  sca-scan:
+    name: sca-scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: juv-dev/workflows/.github/actions/sca-scan@v1
+
+  sast-scan:
+    name: sast-scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: juv-dev/workflows/.github/actions/sast-scan@v1
+
+  secrets-scan:
+    name: secrets-scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: juv-dev/workflows/.github/actions/secrets-scan@v1
+
+  load-values:
+    name: load-values
+    needs: [vulnerability-scan, sca-scan, sast-scan, secrets-scan]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: juv-dev/workflows/.github/actions/load-values@v1
+
+  unit-test:
+    name: unit-test
+    needs: load-values
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: juv-dev/workflows/.github/actions/unit-test@v1
+
+  e2e:
+    name: e2e
+    needs: unit-test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: juv-dev/workflows/.github/actions/e2e-test@v1
+        with:
+          browsers: 'true'
+
+  sonarqube-check:
+    name: sonarqube-check
+    needs: e2e
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: juv-dev/workflows/.github/actions/sonarqube-check@v1
+
+  validate-tag:
+    name: validate-tag
+    needs: sonarqube-check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: juv-dev/workflows/.github/actions/validate-tag@v1

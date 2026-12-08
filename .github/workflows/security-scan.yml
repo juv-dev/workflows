@@ -1,0 +1,36 @@
+name: security scan
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  vulnerability-scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: juv-dev/workflows/.github/actions/vulnerability-scan@v1
+
+  sca-scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: juv-dev/workflows/.github/actions/sca-scan@v1
+
+  sast-scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: juv-dev/workflows/.github/actions/sast-scan@v1
+
+  secrets-scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: juv-dev/workflows/.github/actions/secrets-scan@v1
