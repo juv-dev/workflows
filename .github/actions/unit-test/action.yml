@@ -34,11 +34,13 @@ runs:
       shell: bash
       env:
         THRESHOLD: ${{ inputs.coverage-threshold }}
+        COVERAGE_PATH: ${{ inputs.coverage-path }}
       run: |
         node -e '
           const fs = require("fs");
+          const path = require("path");
           const threshold = Number(process.env.THRESHOLD);
-          const summary = JSON.parse(fs.readFileSync("coverage/coverage-summary.json", "utf8"));
+          const summary = JSON.parse(fs.readFileSync(path.join(process.env.COVERAGE_PATH || "coverage", "coverage-summary.json"), "utf8"));
           const t = summary.total;
           const metrics = ["lines", "functions", "branches", "statements"];
           const failed = metrics.filter((m) => t[m].pct < threshold);
@@ -62,11 +64,13 @@ runs:
     - name: Update PR description with the Testing table
       if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
       uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+      env:
+        COVERAGE_PATH: ${{ inputs.coverage-path }}
       with:
         github-token: ${{ inputs.github-token }}
         script: |
           const fs = require('fs');
-          const path = 'coverage/coverage-summary.json';
+          const path = require('path').join(process.env.COVERAGE_PATH || 'coverage', 'coverage-summary.json');
           if (!fs.existsSync(path)) return;
           const t = JSON.parse(fs.readFileSync(path, 'utf8')).total;
           const num = (v) => {
