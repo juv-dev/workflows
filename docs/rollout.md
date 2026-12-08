@@ -13,11 +13,16 @@
 
 1. Branch from `feature/shared-pipeline` (or main once merged) and change actions or workflows.
 2. Open a PR in `juv-dev/workflows` and get it reviewed.
-3. Canary on one repo: in a branch of one consumer (for example `lucah-app`) point the three callers at the commit SHA or the branch instead of `@v1` and confirm the 9 checks pass. Do not merge that change.
-4. Merge the PR, then fast-forward `v1` to the merged commit through the API with `force=false`. The API rejects non fast-forward moves, which is the intended guard. `git push --force` of tags is blocked in this environment.
+3. Canary on one repo. A consumer caller selects only the reusable workflow file: the nested `uses: juv-dev/workflows/.github/...@v1` references inside the workflows and composite actions still resolve to the published `v1`, so a consumer run with callers at `@v1` validates the published tag, not the candidate. To canary a candidate:
+   1. In the candidate branch of this repo, temporarily replace every nested `@v1` reference in `.github/workflows` and `.github/actions` with the branch name (`@feature/<name>`) and push it. Never merge that commit: revert it before merging.
+   2. In a branch of one consumer (for example `lucah-app`), point the three callers at the same branch name instead of `@v1`. Do not merge that change.
+   3. Open a PR in the consumer and confirm the 9 `PR / <job>` checks pass.
+   4. Exercise the other two callers separately, because a consumer PR does not trigger them. For `security_scan.yml`, temporarily add `workflow_dispatch:` (or `pull_request:`) to its triggers on the consumer branch and run it. For `push_release.yml`, push a throwaway tag such as `v0.0.0-canary.1` from the consumer branch: the `check` job must run and report that the tag is not on the default branch, so no release is created. The `release` job only runs for tags on the default branch, so confirm it on the first real consumer release after moving `v1`. Delete the throwaway tag in the consumer afterwards.
+4. Merge the PR (with the nested references back on `@v1`), then fast-forward `v1` to the merged commit through the API with `force=false`. The API rejects non fast-forward moves, which is the intended guard. `git push --force` of tags is blocked in this environment. Resolve the merged commit explicitly from the PR, not from `HEAD`, which can still be the feature branch:
 
 ```bash
-SHA=$(git rev-parse HEAD)
+SHA=$(gh pr view <number> --repo juv-dev/workflows --json mergeCommit --jq .mergeCommit.oid)
+test -n "$SHA"
 gh api --method PATCH repos/juv-dev/workflows/git/refs/tags/v1 -f sha="$SHA" -F force=false
 ```
 
